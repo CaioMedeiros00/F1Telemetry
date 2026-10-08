@@ -6,7 +6,7 @@ from typing import Any
 
 import numpy as np
 import pandas as pd
-from sqlalchemy import case, delete, func, select
+from sqlalchemy import case, delete, func, insert, select
 from sqlalchemy.orm import Session
 
 from app.database import models
@@ -142,6 +142,8 @@ LAP_FIELDS = (
     "distance_m",
     "n_samples",
     "max_gap_s",
+    "track_status",
+    "is_representative",
 )
 
 
@@ -162,6 +164,7 @@ def upsert_laps(
         values["is_pit_out_lap"] = bool(values["is_pit_out_lap"])
         values["is_pit_in_lap"] = bool(values["is_pit_in_lap"])
         values["is_valid"] = bool(values["is_valid"])
+        values["is_representative"] = bool(values["is_representative"])
         for name in ("stint", "tyre_age_laps", "n_samples"):
             if values[name] is not None:
                 values[name] = int(values[name])
@@ -178,6 +181,72 @@ def upsert_laps(
         )
         count += 1
     return count
+
+
+FEATURE_FIELDS = (
+    "track_status",
+    "section_time_s",
+    "corner_type",
+    "has_speed_minimum",
+    "approach_speed_kmh",
+    "entry_speed_kmh",
+    "apex_speed_kmh",
+    "apex_offset_m",
+    "exit_speed_kmh",
+    "end_speed_kmh",
+    "brake_used",
+    "brake_to_apex_m",
+    "braking_time_s",
+    "max_decel_ms2",
+    "throttle_pickup_m",
+    "full_throttle_m",
+    "exit_accel_ms2",
+    "mean_throttle_pct",
+    "min_gear",
+    "n_samples",
+    "max_gap_s",
+)
+
+
+def replace_section_features(
+    db: Session, session_id: int, circuit_id: int, season: int, features: pd.DataFrame
+) -> int:
+    """Replace all corner features of a session (they are fully recomputed on ingestion)."""
+    lap_ids = {
+        (participation.driver_number, lap.lap_number): lap.id
+        for lap, participation, _ in list_laps(db, session_id)
+    }
+    section_ids = {
+        s.section_index: s.id
+        for s in db.scalars(
+            select(models.TrackSection).filter_by(circuit_id=circuit_id, season=season)
+        )
+    }
+    db.execute(
+        delete(models.SectionFeature).where(
+            models.SectionFeature.lap_id.in_(
+                select(models.Lap.id).where(models.Lap.session_id == session_id)
+            )
+        )
+    )
+    rows = []
+    for f in features.to_dict("records"):
+        lap_id = lap_ids.get((int(f["driver_number"]), int(f["lap_number"])))
+        section_id = section_ids.get(int(f["section_index"]))
+        if lap_id is None or section_id is None or _clean(f.get("section_time_s")) is None:
+            continue
+        values = {name: _clean(f.get(name)) for name in FEATURE_FIELDS}
+        for name in ("min_gear", "n_samples"):
+            if values[name] is not None:
+                values[name] = int(values[name])
+        for name in ("brake_used", "has_speed_minimum"):
+            if values[name] is not None:
+                values[name] = bool(values[name])
+        rows.append({"lap_id": lap_id, "section_id": section_id, **values})
+    if rows:
+        db.execute(insert(models.SectionFeature), rows)
+    db.flush()
+    return len(rows)
 
 
 def mark_session_processed(

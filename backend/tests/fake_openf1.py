@@ -17,8 +17,9 @@ class FakeOpenF1Client:
     SESSION_KEY = 11322
     MEETING_KEY = 1289
 
-    def __init__(self) -> None:
+    def __init__(self, race_control: list[dict[str, Any]] | None = None) -> None:
         self.fixture = load_fixture()
+        self.race_control = race_control or []
         self.requests_made = 0
 
     def get(self, endpoint: str, **params: Any) -> list[dict[str, Any]]:
@@ -70,6 +71,7 @@ class FakeOpenF1Client:
             ],
             "pit": [],
             "weather": [],
+            "race_control": self.race_control,
         }
         return data[endpoint]
 

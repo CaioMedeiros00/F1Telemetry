@@ -9,6 +9,7 @@ models of expected corner performance to flag *potential performance opportuniti
 
 Design decisions and their justification: [docs/00-decisions.md](docs/00-decisions.md).
 Telemetry pipeline and its validation: [docs/01-telemetry-pipeline.md](docs/01-telemetry-pipeline.md).
+Performance analysis methods and findings: [docs/02-analysis.md](docs/02-analysis.md).
 
 ## Requirements
 
@@ -49,11 +50,16 @@ Or run them separately: `uv run uvicorn app.main:app --app-dir backend --reload`
 
 The dashboard (Plotly Dash) has three views:
 
-* **Overview**: summary tiles, gap to the fastest lap and the classification.
-* **Telemetry comparison**: two laps' speed, throttle, brake and gear against distance; a track
-  map coloured by speed or by which lap was faster in each section; and the section-by-section
-  time difference. Differences below the measured ±0.05 s timing uncertainty are shown in grey.
-* **Data quality**: which laps were excluded and why, plus a searchable table of every lap.
+* **Overview**: summary tiles, gap to the fastest lap, the classification, and each driver's
+  theoretical best lap (best official sectors combined) with where the potential comes from.
+* **Telemetry comparison**: two laps aligned on the track, with the time gap building up along
+  the lap plus speed, throttle, brake, gear and RPM; official sector deltas; a track map coloured
+  by speed or by which lap was faster in each section; and the section-by-section time
+  difference. Differences below the measured ±0.05 s timing uncertainty are shown in grey.
+  Clicking a section zooms the telemetry and opens its **corner detail**: entry, apex and exit
+  speed, braking point, throttle pickup and more, for both laps.
+* **Data quality**: why laps were excluded, the track status of valid laps (Safety Car, VSC,
+  yellow flags), and a searchable table of every lap.
 
 All calculations happen in the API; the dashboard only renders what it receives.
 
@@ -63,8 +69,8 @@ All calculations happen in the API; the dashboard only renders what it receives.
 
 API endpoints: `GET /health`, `GET /sessions`, `GET /sessions/{key}/laps`,
 `GET /sessions/{key}/drivers`, `GET /sessions/{key}/track`,
-`GET /sessions/{key}/laps/{driver}/{lap}/telemetry`, `GET /sessions/{key}/compare`,
-`POST /telemetry/validate`.
+`GET /sessions/{key}/laps/{driver}/{lap}/telemetry`, `GET /sessions/{key}/laps/{driver}/{lap}/analysis`,
+`GET /sessions/{key}/compare`, `GET /sessions/{key}/theoretical-best`, `POST /telemetry/validate`.
 
 ## Test and lint
 
@@ -76,7 +82,7 @@ uv run ruff check . && uv run ruff format --check .
 ## Layout
 
 ```
-backend/app/        api/ database/ ingestion/ telemetry/ storage/ services/ (later analysis/, ml/)
+backend/app/        api/ database/ ingestion/ telemetry/ analysis/ storage/ services/ (later ml/)
 backend/alembic/    database migrations
 backend/tests/      pytest suite
 dashboard/          Plotly Dash app (charts.py figure builders, api_client.py)
@@ -91,7 +97,7 @@ docs/               design decisions, data dictionary, experiment logs
 - [x] Phase 1: Foundation (FastAPI, configuration, PostgreSQL schema and migrations, tests)
 - [x] Phase 2: Telemetry ingestion, validation, cleaning, synchronisation, lap and section segmentation
 - [x] Dashboard preview: overview, telemetry comparison, track map, section deltas, data quality
-- [ ] Phase 3: Lap, sector and corner analysis; deltas; theoretical best lap
+- [x] Phase 3: Track status and representative laps, corner metrics, time-gap trace, theoretical best lap
 - [ ] Phase 4: Visualisation (Dash)
 - [ ] Phase 5: Machine learning models and evaluation
 - [ ] Phase 6: ML insights and opportunity detection

@@ -51,6 +51,11 @@ def telemetry(session_key: int, driver_number: int, lap_number: int) -> dict:
     return _get(f"/sessions/{session_key}/laps/{driver_number}/{lap_number}/telemetry")
 
 
+@lru_cache(maxsize=32)
+def theoretical(session_key: int) -> dict:
+    return _get(f"/sessions/{session_key}/theoretical-best")
+
+
 @lru_cache(maxsize=256)
 def compare(session_key: int, driver_a: int, lap_a: int, driver_b: int, lap_b: int) -> dict:
     return _get(

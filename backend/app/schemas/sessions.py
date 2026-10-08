@@ -32,6 +32,8 @@ class LapOut(BaseModel):
     is_pit_in_lap: bool
     is_valid: bool
     invalid_reason: str | None
+    track_status: str | None
+    is_representative: bool
     start_source: str | None
     distance_m: float | None
     max_gap_s: float | None

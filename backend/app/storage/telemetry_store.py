@@ -5,6 +5,7 @@ Layout (relative to the data directory)::
     processed/<season>/<session_key>/samples.parquet        one row per telemetry sample
     processed/<season>/<session_key>/laps.parquet           one row per lap
     processed/<season>/<session_key>/section_times.parquet  one row per lap x section
+    processed/<season>/<session_key>/section_features.parquet  corner metrics per lap x section
 """
 
 from pathlib import Path
@@ -12,9 +13,7 @@ from pathlib import Path
 import pandas as pd
 import pyarrow.parquet as pq
 
-from app.telemetry.processor import ProcessedSession
-
-TABLES = ("samples", "laps", "section_times")
+TABLES = ("samples", "laps", "section_times", "section_features")
 
 
 class TelemetryStore:
@@ -25,15 +24,13 @@ class TelemetryStore:
         """Path relative to the data directory (stored in the database)."""
         return Path("processed") / str(season) / str(session_key)
 
-    def write(self, season: int, session_key: int, processed: ProcessedSession) -> Path:
+    def write(self, season: int, session_key: int, frames: dict[str, pd.DataFrame]) -> Path:
+        unknown = set(frames) - set(TABLES)
+        if unknown:
+            raise ValueError(f"Unknown telemetry tables: {sorted(unknown)}")
         relative = self.session_dir(season, session_key)
         target = self.data_dir / relative
         target.mkdir(parents=True, exist_ok=True)
-        frames = {
-            "samples": processed.samples,
-            "laps": processed.laps,
-            "section_times": processed.section_times,
-        }
         for name, frame in frames.items():
             frame.to_parquet(target / f"{name}.parquet", index=False)
         return relative

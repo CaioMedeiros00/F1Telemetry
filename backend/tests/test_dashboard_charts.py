@@ -32,12 +32,30 @@ def test_gap_chart_labels_the_fastest_driver(payloads) -> None:
     assert fig.data[0].text == ("Fastest",)
 
 
-def test_telemetry_chart_has_four_panels_per_lap(payloads) -> None:
-    tel = payloads["tel"]
-    fig = charts.telemetry_traces(tel, tel, "A", "B", payloads["track"]["sections"])
+def test_telemetry_chart_has_gap_and_five_channels_per_lap(payloads) -> None:
+    tel, sections = payloads["tel"], payloads["track"]["sections"]
+    fig = charts.telemetry_traces(tel, tel, "A", "B", sections, payloads["cmp"]["trace"])
 
-    assert len(fig.data) == 8
-    assert [t.line.color for t in fig.data[:4]] == [theme.LAP_A] * 4
+    assert len(fig.data) == 1 + 5 * 2  # gap trace + (speed, throttle, brake, gear, rpm) x 2
+    assert fig.data[0].name == "Gap"
+    assert {t.line.color for t in fig.data[1:]} == {theme.LAP_A, theme.LAP_B}
+    assert fig.data[1].x == tuple(tel["distance_ref_m"])  # aligned distance
+
+
+def test_selecting_a_section_zooms_the_telemetry(payloads) -> None:
+    tel, sections = payloads["tel"], payloads["track"]["sections"]
+    x_range = (sections[2]["start_ref_m"], sections[3]["start_ref_m"])
+    fig = charts.telemetry_traces(tel, tel, "A", "B", sections, None, x_range)
+
+    assert fig.layout.xaxis.range == (x_range[0] - 60, x_range[1] + 60)
+
+
+def test_potential_and_status_charts(payloads, api: TestClient) -> None:
+    theory = api.get(f"/sessions/{KEY}/theoretical-best").json()
+
+    assert charts.potential_gain(theory).data[0].y == ("AAA",)
+    status = charts.track_status(payloads["laps"])
+    assert dict(zip(status.data[0].y, status.data[0].x, strict=True)) == {"Green flag": 1}
 
 
 @pytest.mark.parametrize("mode", ["sections", "speed"])
@@ -46,6 +64,10 @@ def test_track_map_renders_in_both_modes(payloads, mode) -> None:
 
     assert len(fig.data) >= 3  # outline, lap, start/finish marker
     assert fig.layout.yaxis.scaleanchor == "x"
+    # Clicking a point must identify its section (last customdata item).
+    lap_traces = [t for t in fig.data if t.customdata is not None]
+    names = {s["name"] for s in payloads["track"]["sections"]}
+    assert lap_traces and {row[-1] for t in lap_traces for row in t.customdata} <= names | {None}
 
 
 def test_identical_laps_show_only_neutral_sections(payloads) -> None:

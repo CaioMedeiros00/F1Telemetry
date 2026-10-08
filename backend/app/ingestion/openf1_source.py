@@ -29,6 +29,7 @@ class RawSession:
     car_data: pd.DataFrame
     location: pd.DataFrame
     circuit: Circuit
+    race_control: pd.DataFrame
 
 
 def fetch_session(
@@ -66,7 +67,18 @@ def fetch_session(
         car_data=car_data_to_canonical(_flatten(car_parts)),
         location=location_to_canonical(_flatten(loc_parts)),
         circuit=circuit,
+        race_control=race_control_to_canonical(client.get("race_control", session_key=session_key)),
     )
+
+
+def race_control_to_canonical(rows: list[dict[str, Any]]) -> pd.DataFrame:
+    columns = ["date", "category", "flag", "scope", "sector", "message", "lap_number"]
+    if not rows:
+        return pd.DataFrame(columns=columns)
+    raw = pd.DataFrame(rows).reindex(columns=columns)
+    raw["date"] = _dates(raw["date"])
+    raw["message"] = raw["message"].fillna("").astype(str)
+    return raw.sort_values("date").reset_index(drop=True)
 
 
 def _flatten(parts: list[list[dict[str, Any]]]) -> list[dict[str, Any]]:
@@ -206,4 +218,8 @@ def circuit_from_multiviewer(
         outline_y=info["y"],
         corners=corners,
         rotation_deg=float(info.get("rotation") or 0.0),
+        marshal_sectors=sorted(
+            (int(m["number"]), float(m.get("length") or 0.0) / 10.0)
+            for m in info.get("marshalSectors", [])
+        ),
     )

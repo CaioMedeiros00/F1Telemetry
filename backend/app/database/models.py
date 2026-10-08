@@ -170,3 +170,41 @@ class Lap(Base):
     distance_m: Mapped[float | None] = mapped_column(Float)
     n_samples: Mapped[int | None] = mapped_column(Integer)
     max_gap_s: Mapped[float | None] = mapped_column(Float)
+    # Phase 3: race-control status of the lap and representative-pace flag.
+    track_status: Mapped[str | None] = mapped_column(String(20))
+    is_representative: Mapped[bool] = mapped_column(Boolean, default=False)
+
+
+class SectionFeature(Base):
+    """Corner metrics for one track section of one lap (see analysis/corner_analysis.py).
+
+    This table is the basis of the machine-learning dataset.
+    """
+
+    __tablename__ = "section_feature"
+    __table_args__ = (UniqueConstraint("lap_id", "section_id"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    lap_id: Mapped[int] = mapped_column(ForeignKey("lap.id", ondelete="CASCADE"), index=True)
+    section_id: Mapped[int] = mapped_column(ForeignKey("track_section.id", ondelete="CASCADE"))
+    track_status: Mapped[str | None] = mapped_column(String(20))
+    section_time_s: Mapped[float] = mapped_column(Float)
+    corner_type: Mapped[str | None] = mapped_column(String(10))  # braking / lift / flat
+    has_speed_minimum: Mapped[bool | None] = mapped_column(Boolean)
+    approach_speed_kmh: Mapped[float | None] = mapped_column(Float)
+    entry_speed_kmh: Mapped[float | None] = mapped_column(Float)
+    apex_speed_kmh: Mapped[float | None] = mapped_column(Float)
+    apex_offset_m: Mapped[float | None] = mapped_column(Float)
+    exit_speed_kmh: Mapped[float | None] = mapped_column(Float)
+    end_speed_kmh: Mapped[float | None] = mapped_column(Float)
+    brake_used: Mapped[bool | None] = mapped_column(Boolean)
+    brake_to_apex_m: Mapped[float | None] = mapped_column(Float)
+    braking_time_s: Mapped[float | None] = mapped_column(Float)
+    max_decel_ms2: Mapped[float | None] = mapped_column(Float)
+    throttle_pickup_m: Mapped[float | None] = mapped_column(Float)
+    full_throttle_m: Mapped[float | None] = mapped_column(Float)
+    exit_accel_ms2: Mapped[float | None] = mapped_column(Float)
+    mean_throttle_pct: Mapped[float | None] = mapped_column(Float)
+    min_gear: Mapped[int | None] = mapped_column(Integer)
+    n_samples: Mapped[int | None] = mapped_column(Integer)
+    max_gap_s: Mapped[float | None] = mapped_column(Float)

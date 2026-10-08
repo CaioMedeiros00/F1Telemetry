@@ -6,7 +6,14 @@ from sqlalchemy.orm import Session
 from app.database import models
 from app.database import repositories as repo
 from app.database.connection import get_db
-from app.schemas.analysis import DriverSummary, LapComparison, LapTelemetry, TrackLayout
+from app.schemas.analysis import (
+    DriverSummary,
+    LapAnalysis,
+    LapComparison,
+    LapTelemetry,
+    SessionTheoretical,
+    TrackLayout,
+)
 from app.schemas.sessions import LapOut, SessionOut
 from app.services import session_service as service
 from app.storage.telemetry_store import TelemetryStore
@@ -43,6 +50,8 @@ def list_laps(session_key: int, db: Db) -> list[LapOut]:
             is_pit_in_lap=lap.is_pit_in_lap,
             is_valid=lap.is_valid,
             invalid_reason=lap.invalid_reason,
+            track_status=lap.track_status,
+            is_representative=lap.is_representative,
             start_source=lap.start_source,
             distance_m=lap.distance_m,
             max_gap_s=lap.max_gap_s,
@@ -107,3 +116,21 @@ def compare(
         )
     except service.NotFoundError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+@router.get("/{session_key}/laps/{driver_number}/{lap_number}/analysis", response_model=LapAnalysis)
+def lap_analysis(
+    session_key: int, driver_number: int, lap_number: int, db: Db, request: Request
+) -> LapAnalysis:
+    """Lap metrics and corner metrics for every section of one lap."""
+    session = _session_or_404(db, session_key)
+    try:
+        return service.lap_analysis(db, _store(request), session, driver_number, lap_number)
+    except service.NotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+@router.get("/{session_key}/theoretical-best", response_model=SessionTheoretical)
+def theoretical_best(session_key: int, db: Db, request: Request) -> SessionTheoretical:
+    """Each driver's theoretical best lap (best sectors / sections) and the session ideal lap."""
+    return service.theoretical_best(db, _store(request), _session_or_404(db, session_key))

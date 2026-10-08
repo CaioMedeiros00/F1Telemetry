@@ -68,6 +68,9 @@ class Circuit:
     outline_y: np.ndarray
     corners: list[Corner]
     rotation_deg: float = 0.0
+    # Marshal (flag) sectors as (number, start distance along the outline in metres).
+    # Yellow flags are shown per marshal sector.
+    marshal_sectors: list[tuple[int, float]] = field(default_factory=list)
     start_finish: Gate = field(init=False)
 
     def __post_init__(self) -> None:

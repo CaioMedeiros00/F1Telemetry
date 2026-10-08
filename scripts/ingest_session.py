@@ -111,6 +111,10 @@ def _print_summary(s: IngestionSummary) -> None:
         f"  drivers {s.n_drivers}, laps {s.n_laps} ({s.n_valid_laps} valid), "
         f"samples {s.n_samples:,}"
     )
+    print(
+        f"  representative laps {s.n_representative_laps}, "
+        f"corner records {s.n_section_features:,}, track status {s.track_status}"
+    )
     print(f"  reference lap {s.reference_lap}, lap distance {s.reference_distance_m:.1f} m")
     reused = " (reused)" if s.sections_reused else " (new)"
     print(f"  sections{reused}: {', '.join(s.sections)}")

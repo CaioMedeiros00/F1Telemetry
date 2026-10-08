@@ -2,8 +2,10 @@
 
 from dataclasses import dataclass, field
 
+import pandas as pd
 from sqlalchemy.orm import Session
 
+from app.analysis.session_analysis import analyse_session
 from app.database import repositories as repo
 from app.ingestion.openf1_client import OpenF1Client
 from app.ingestion.openf1_source import attach_tyres, fetch_session
@@ -20,6 +22,9 @@ class IngestionSummary:
     n_drivers: int
     n_laps: int
     n_valid_laps: int
+    n_representative_laps: int
+    n_section_features: int
+    track_status: dict[str, int]
     n_samples: int
     sections: list[str]
     sections_reused: bool
@@ -61,19 +66,37 @@ def ingest_session(
         if not existing_sections and processed.sections:
             repo.save_sections(db, circuit_row.id, season, processed.sections, session_key)
 
-        telemetry_dir = store.write(season, session_key, processed).as_posix()
+        analysis = analyse_session(
+            processed,
+            raw.circuit,
+            raw.race_control,
+            pd.Timestamp(raw.session["date_end"]) if raw.session.get("date_end") else None,
+        )
+        telemetry_dir = store.write(
+            season,
+            session_key,
+            {
+                "samples": processed.samples,
+                "laps": analysis.laps,
+                "section_times": analysis.section_times,
+                "section_features": analysis.section_features,
+            },
+        ).as_posix()
 
         meeting_row = repo.upsert_meeting(db, raw.meeting, circuit_row.id)
         session_row = repo.upsert_session(db, raw.session, meeting_row.id)
         driver_ids = repo.upsert_drivers(db, session_row.id, raw.drivers)
-        n_laps = repo.upsert_laps(db, session_row.id, processed.laps, driver_ids, telemetry_dir)
+        n_laps = repo.upsert_laps(db, session_row.id, analysis.laps, driver_ids, telemetry_dir)
+        n_features = repo.replace_section_features(
+            db, session_row.id, circuit_row.id, season, analysis.section_features
+        )
         repo.mark_session_processed(db, session_row, processed.reference_distance_m, telemetry_dir)
         db.commit()
     except Exception:
         db.rollback()
         raise
 
-    lap_table = processed.laps
+    lap_table = analysis.laps
     return IngestionSummary(
         session_key=session_key,
         meeting_name=raw.meeting.get("meeting_name", ""),
@@ -81,6 +104,9 @@ def ingest_session(
         n_drivers=len(driver_ids),
         n_laps=n_laps,
         n_valid_laps=int(lap_table["is_valid"].sum()),
+        n_representative_laps=int(lap_table["is_representative"].sum()),
+        n_section_features=n_features,
+        track_status=lap_table["track_status"].value_counts().to_dict(),
         n_samples=len(processed.samples),
         sections=[s.name for s in processed.sections],
         sections_reused=bool(existing_sections),
