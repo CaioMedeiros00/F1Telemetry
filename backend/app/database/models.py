@@ -8,7 +8,16 @@ stored as unique natural keys so ingestion is idempotent.
 
 from datetime import datetime
 
-from sqlalchemy import Boolean, DateTime, Float, ForeignKey, Integer, String, UniqueConstraint
+from sqlalchemy import (
+    JSON,
+    Boolean,
+    DateTime,
+    Float,
+    ForeignKey,
+    Integer,
+    String,
+    UniqueConstraint,
+)
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
 
@@ -23,6 +32,8 @@ class Circuit(Base):
     circuit_key: Mapped[int] = mapped_column(Integer, unique=True)
     short_name: Mapped[str] = mapped_column(String(100))
     rotation_deg: Mapped[float | None] = mapped_column(Float)
+    # Track outline for maps: {"x": [...], "y": [...]} in decimetres, start/finish line first.
+    outline: Mapped[dict | None] = mapped_column(JSON)
 
     corners: Mapped[list["Corner"]] = relationship(back_populates="circuit")
 

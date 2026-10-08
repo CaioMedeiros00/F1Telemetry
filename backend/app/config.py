@@ -5,15 +5,20 @@ from pathlib import Path
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+PROJECT_ROOT = Path(__file__).resolve().parents[2]
+
 
 class Settings(BaseSettings):
-    model_config = SettingsConfigDict(env_prefix="F1PERF_", env_file=".env", extra="ignore")
+    model_config = SettingsConfigDict(
+        env_prefix="F1PERF_", env_file=PROJECT_ROOT / ".env", extra="ignore"
+    )
 
     app_name: str = "F1 Performance Analysis API"
     version: str = "0.1.0"
     database_url: str = "postgresql+psycopg://f1perf:f1perf@127.0.0.1:5432/f1perf"
     openf1_base_url: str = "https://api.openf1.org/v1"
-    data_dir: Path = Path("data")
+    # Absolute by default so the API, scripts and dashboard work from any directory.
+    data_dir: Path = PROJECT_ROOT / "data"
 
 
 @lru_cache

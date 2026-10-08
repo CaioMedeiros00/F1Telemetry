@@ -4,25 +4,14 @@ import io
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import create_engine, func, select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.config import Settings
 from app.database import models
 from app.main import create_app
 from app.services.ingestion_service import ingest_session
-from app.storage.telemetry_store import TelemetryStore
 from tests.fake_openf1 import FakeOpenF1Client
-
-
-@pytest.fixture
-def ingested(migrated_sqlite_url, tmp_path):
-    store = TelemetryStore(tmp_path / "data")
-    engine = create_engine(migrated_sqlite_url)
-    with Session(engine) as db:
-        summary = ingest_session(FakeOpenF1Client.SESSION_KEY, FakeOpenF1Client(), db, store)
-    yield summary, engine, store, migrated_sqlite_url
-    engine.dispose()
 
 
 def test_ingestion_persists_session_laps_and_sections(ingested) -> None:

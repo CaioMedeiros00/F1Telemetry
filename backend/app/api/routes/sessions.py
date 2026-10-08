@@ -1,11 +1,15 @@
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy.orm import Session
 
+from app.database import models
 from app.database import repositories as repo
 from app.database.connection import get_db
+from app.schemas.analysis import DriverSummary, LapComparison, LapTelemetry, TrackLayout
 from app.schemas.sessions import LapOut, SessionOut
+from app.services import session_service as service
+from app.storage.telemetry_store import TelemetryStore
 
 router = APIRouter(prefix="/sessions", tags=["sessions"])
 
@@ -45,3 +49,61 @@ def list_laps(session_key: int, db: Db) -> list[LapOut]:
         )
         for lap, participation, driver in repo.list_laps(db, session.id)
     ]
+
+
+def _session_or_404(db: Session, session_key: int) -> models.F1Session:
+    session = repo.get_session(db, session_key)
+    if session is None:
+        raise HTTPException(status_code=404, detail=f"Session {session_key} not found")
+    if session.telemetry_dir is None:
+        raise HTTPException(status_code=409, detail=f"Session {session_key} is not processed")
+    return session
+
+
+def _store(request: Request) -> TelemetryStore:
+    return request.app.state.store
+
+
+@router.get("/{session_key}/drivers", response_model=list[DriverSummary])
+def drivers(session_key: int, db: Db) -> list[DriverSummary]:
+    """Drivers ranked by best valid lap, with gap to the fastest."""
+    return service.driver_summary(db, _session_or_404(db, session_key))
+
+
+@router.get("/{session_key}/track", response_model=TrackLayout)
+def track(session_key: int, db: Db) -> TrackLayout:
+    """Circuit outline, corners and track-section boundaries."""
+    return service.track_layout(db, _session_or_404(db, session_key))
+
+
+@router.get(
+    "/{session_key}/laps/{driver_number}/{lap_number}/telemetry", response_model=LapTelemetry
+)
+def lap_telemetry(
+    session_key: int, driver_number: int, lap_number: int, db: Db, request: Request
+) -> LapTelemetry:
+    session = _session_or_404(db, session_key)
+    try:
+        return service.lap_telemetry(db, _store(request), session, driver_number, lap_number)
+    except service.NotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+@router.get("/{session_key}/compare", response_model=LapComparison)
+def compare(
+    session_key: int,
+    driver_a: int,
+    lap_a: int,
+    driver_b: int,
+    lap_b: int,
+    db: Db,
+    request: Request,
+) -> LapComparison:
+    """Section-by-section time difference between two laps (A minus B)."""
+    session = _session_or_404(db, session_key)
+    try:
+        return service.compare_laps(
+            db, _store(request), session, (driver_a, lap_a), (driver_b, lap_b)
+        )
+    except service.NotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc

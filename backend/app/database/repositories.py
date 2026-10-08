@@ -45,7 +45,11 @@ def upsert_circuit(db: Session, circuit: track.Circuit) -> models.Circuit:
         db,
         models.Circuit,
         {"circuit_key": circuit.circuit_key},
-        {"short_name": circuit.short_name, "rotation_deg": circuit.rotation_deg},
+        {
+            "short_name": circuit.short_name,
+            "rotation_deg": circuit.rotation_deg,
+            "outline": {"x": circuit.outline_x.tolist(), "y": circuit.outline_y.tolist()},
+        },
     )
     db.execute(
         delete(models.Corner).where(
@@ -286,6 +290,27 @@ def list_laps(
         .order_by(models.SessionDriver.driver_number, models.Lap.lap_number)
     )
     return [tuple(row) for row in db.execute(stmt).all()]
+
+
+def get_lap(
+    db: Session, session_id: int, driver_number: int, lap_number: int
+) -> tuple[models.Lap, models.SessionDriver, models.Driver] | None:
+    stmt = (
+        select(models.Lap, models.SessionDriver, models.Driver)
+        .join(models.Driver, models.Lap.driver_id == models.Driver.id)
+        .join(
+            models.SessionDriver,
+            (models.SessionDriver.driver_id == models.Lap.driver_id)
+            & (models.SessionDriver.session_id == models.Lap.session_id),
+        )
+        .where(
+            models.Lap.session_id == session_id,
+            models.SessionDriver.driver_number == driver_number,
+            models.Lap.lap_number == lap_number,
+        )
+    )
+    row = db.execute(stmt).one_or_none()
+    return tuple(row) if row is not None else None
 
 
 def _parse_dt(value: Any) -> datetime | None:

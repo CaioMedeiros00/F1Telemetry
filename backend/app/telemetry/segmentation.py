@@ -20,6 +20,10 @@ from app.telemetry.track import Gate, TrackSection, find_crossings
 LAP_START_TOLERANCE_S = 1.0
 # Lap end and next lap start may disagree by the line-crossing measurement error.
 LAP_OVERLAP_TOLERANCE_S = 0.5
+# Measured uncertainty of a timing-gate crossing (line crossing vs official lap times: mean
+# absolute error 0.044 s, see docs/01-telemetry-pipeline.md). Section-time differences smaller
+# than this are not distinguishable from measurement error.
+SECTION_TIMING_UNCERTAINTY_S = 0.05
 # A section gate crossing is accepted if it lies within this distance of where the gate is
 # expected (scaled from the reference lap).
 GATE_DISTANCE_TOLERANCE_M = 300.0

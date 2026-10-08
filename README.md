@@ -5,6 +5,8 @@ Final-year project. A Python platform that processes Formula 1 telemetry (2026 s
 another. It uses lap, sector and corner analysis, a theoretical best lap, and machine-learning
 models of expected corner performance to flag *potential performance opportunities*.
 
+![Section comparison and track map](docs/img/dashboard-comparison.png)
+
 Design decisions and their justification: [docs/00-decisions.md](docs/00-decisions.md).
 Telemetry pipeline and its validation: [docs/01-telemetry-pipeline.md](docs/01-telemetry-pipeline.md).
 
@@ -38,10 +40,31 @@ lap metadata to PostgreSQL.
 ## Run
 
 ```bash
-uv run uvicorn app.main:app --app-dir backend --reload
-# http://127.0.0.1:8000/docs   — GET /health, GET /sessions, GET /sessions/{key}/laps,
-#                                POST /telemetry/validate (CSV/Parquet upload)
+uv run python scripts/run_dashboard.py     # API + dashboard together
+# Dashboard: http://127.0.0.1:8050    API docs: http://127.0.0.1:8000/docs
 ```
+
+Or run them separately: `uv run uvicorn app.main:app --app-dir backend --reload` and
+`uv run python dashboard/app.py`.
+
+The dashboard (Plotly Dash) has three views:
+
+* **Overview**: summary tiles, gap to the fastest lap and the classification.
+* **Telemetry comparison**: two laps' speed, throttle, brake and gear against distance; a track
+  map coloured by speed or by which lap was faster in each section; and the section-by-section
+  time difference. Differences below the measured ±0.05 s timing uncertainty are shown in grey.
+* **Data quality**: which laps were excluded and why, plus a searchable table of every lap.
+
+All calculations happen in the API; the dashboard only renders what it receives.
+
+| Overview | Telemetry |
+|---|---|
+| ![Overview](docs/img/dashboard-overview.png) | ![Telemetry](docs/img/dashboard-telemetry.png) |
+
+API endpoints: `GET /health`, `GET /sessions`, `GET /sessions/{key}/laps`,
+`GET /sessions/{key}/drivers`, `GET /sessions/{key}/track`,
+`GET /sessions/{key}/laps/{driver}/{lap}/telemetry`, `GET /sessions/{key}/compare`,
+`POST /telemetry/validate`.
 
 ## Test and lint
 
@@ -56,7 +79,7 @@ uv run ruff check . && uv run ruff format --check .
 backend/app/        api/ database/ ingestion/ telemetry/ storage/ services/ (later analysis/, ml/)
 backend/alembic/    database migrations
 backend/tests/      pytest suite
-dashboard/          Plotly Dash app (Phase 4)
+dashboard/          Plotly Dash app (charts.py figure builders, api_client.py)
 scripts/            CLI entry points: ingestion, feature building, training
 data/               raw/cached API data and processed Parquet (not versioned)
 models/             trained model artefacts (not versioned)
@@ -67,6 +90,7 @@ docs/               design decisions, data dictionary, experiment logs
 
 - [x] Phase 1: Foundation (FastAPI, configuration, PostgreSQL schema and migrations, tests)
 - [x] Phase 2: Telemetry ingestion, validation, cleaning, synchronisation, lap and section segmentation
+- [x] Dashboard preview: overview, telemetry comparison, track map, section deltas, data quality
 - [ ] Phase 3: Lap, sector and corner analysis; deltas; theoretical best lap
 - [ ] Phase 4: Visualisation (Dash)
 - [ ] Phase 5: Machine learning models and evaluation
