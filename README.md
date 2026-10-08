@@ -6,6 +6,7 @@ another. It uses lap, sector and corner analysis, a theoretical best lap, and ma
 models of expected corner performance to flag *potential performance opportunities*.
 
 Design decisions and their justification: [docs/00-decisions.md](docs/00-decisions.md).
+Telemetry pipeline and its validation: [docs/01-telemetry-pipeline.md](docs/01-telemetry-pipeline.md).
 
 ## Requirements
 
@@ -21,11 +22,25 @@ docker compose up -d db          # start PostgreSQL 16
 uv run alembic upgrade head      # create the schema
 ```
 
+## Ingest data
+
+```bash
+uv run python scripts/ingest_session.py --list 2026                  # available sessions
+uv run python scripts/ingest_session.py --session-key 11322          # one session
+uv run python scripts/ingest_session.py --season 2026 --meeting British --session Race
+uv run python scripts/ingest_session.py --season 2026 --session Qualifying --all-meetings
+```
+
+Raw API responses are cached in `data/cache/openf1`, so re-running works offline and always uses
+the same raw data. Processed telemetry is written to `data/processed/<season>/<session>/` and
+lap metadata to PostgreSQL.
+
 ## Run
 
 ```bash
 uv run uvicorn app.main:app --app-dir backend --reload
-# http://127.0.0.1:8000/health   http://127.0.0.1:8000/docs
+# http://127.0.0.1:8000/docs   — GET /health, GET /sessions, GET /sessions/{key}/laps,
+#                                POST /telemetry/validate (CSV/Parquet upload)
 ```
 
 ## Test and lint
@@ -38,7 +53,7 @@ uv run ruff check . && uv run ruff format --check .
 ## Layout
 
 ```
-backend/app/        FastAPI app: api/, database/, (later) telemetry/, analysis/, ml/, ...
+backend/app/        api/ database/ ingestion/ telemetry/ storage/ services/ (later analysis/, ml/)
 backend/alembic/    database migrations
 backend/tests/      pytest suite
 dashboard/          Plotly Dash app (Phase 4)
@@ -51,7 +66,7 @@ docs/               design decisions, data dictionary, experiment logs
 ## Status
 
 - [x] Phase 1: Foundation (FastAPI, configuration, PostgreSQL schema and migrations, tests)
-- [ ] Phase 2: Telemetry ingestion, validation, cleaning and segmentation
+- [x] Phase 2: Telemetry ingestion, validation, cleaning, synchronisation, lap and section segmentation
 - [ ] Phase 3: Lap, sector and corner analysis; deltas; theoretical best lap
 - [ ] Phase 4: Visualisation (Dash)
 - [ ] Phase 5: Machine learning models and evaluation

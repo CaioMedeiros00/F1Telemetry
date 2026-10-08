@@ -1,5 +1,3 @@
-import os
-
 import pytest
 from alembic import command
 from alembic.autogenerate import compare_metadata
@@ -8,11 +6,21 @@ from sqlalchemy import create_engine, inspect
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app.config import Settings
 from app.database.connection import build_engine, is_database_reachable
 from app.database.models import Base, Circuit, Driver, F1Session, Lap, Meeting
 from tests.conftest import alembic_config
 
-EXPECTED_TABLES = {"circuit", "corner", "meeting", "session", "driver", "session_driver", "lap"}
+EXPECTED_TABLES = {
+    "circuit",
+    "corner",
+    "meeting",
+    "session",
+    "driver",
+    "session_driver",
+    "lap",
+    "track_section",
+}
 
 
 def test_migrations_create_core_tables(migrated_sqlite_url: str) -> None:
@@ -67,7 +75,7 @@ def test_lap_number_is_unique_per_driver_and_session(migrated_sqlite_url: str) -
 
 @pytest.mark.postgres
 def test_postgres_migrations_apply() -> None:
-    url = os.environ.get("F1PERF_DATABASE_URL")
+    url = Settings().database_url  # from F1PERF_DATABASE_URL or .env
     if not url or not url.startswith("postgresql") or not is_database_reachable(build_engine(url)):
         pytest.skip("PostgreSQL not reachable (start it with `docker compose up -d db`)")
 

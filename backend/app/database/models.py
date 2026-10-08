@@ -72,6 +72,37 @@ class F1Session(Base):
     session_type: Mapped[str] = mapped_column(String(30))
     date_start: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     date_end: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Set when the telemetry pipeline has processed the session.
+    processed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    reference_distance_m: Mapped[float | None] = mapped_column(Float)
+    telemetry_dir: Mapped[str | None] = mapped_column(String(300))
+
+    meeting: Mapped[Meeting] = relationship()
+
+
+class TrackSection(Base):
+    """A corner (or corner complex) section, delimited by physical gates on the track.
+
+    Defined once per circuit and season from a reference lap so that every lap of every
+    session at that circuit is split at the same places. The section ends where the next
+    section's gate is (the last one ends at the start/finish line).
+    """
+
+    __tablename__ = "track_section"
+    __table_args__ = (UniqueConstraint("circuit_id", "season", "section_index"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    circuit_id: Mapped[int] = mapped_column(ForeignKey("circuit.id", ondelete="CASCADE"))
+    season: Mapped[int] = mapped_column(Integer)
+    section_index: Mapped[int] = mapped_column(Integer)
+    name: Mapped[str] = mapped_column(String(30))
+    corner_numbers: Mapped[str] = mapped_column(String(60))  # comma-separated, e.g. "10,11"
+    start_ref_m: Mapped[float] = mapped_column(Float)
+    gate_x: Mapped[float] = mapped_column(Float)
+    gate_y: Mapped[float] = mapped_column(Float)
+    gate_dx: Mapped[float] = mapped_column(Float)
+    gate_dy: Mapped[float] = mapped_column(Float)
+    reference_session_key: Mapped[int | None] = mapped_column(Integer)
 
 
 class Driver(Base):
@@ -120,4 +151,11 @@ class Lap(Base):
     tyre_age_laps: Mapped[int | None] = mapped_column(Integer)
     # False when the lap is unsuitable for analysis (pit in/out, incomplete, flagged...).
     is_valid: Mapped[bool] = mapped_column(Boolean, default=True)
+    invalid_reason: Mapped[str | None] = mapped_column(String(30))
     telemetry_path: Mapped[str | None] = mapped_column(String(300))
+    # Precise lap start (start/finish-line crossing) and telemetry-window quality.
+    start_time: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    start_source: Mapped[str | None] = mapped_column(String(20))
+    distance_m: Mapped[float | None] = mapped_column(Float)
+    n_samples: Mapped[int | None] = mapped_column(Integer)
+    max_gap_s: Mapped[float | None] = mapped_column(Float)

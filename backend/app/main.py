@@ -5,7 +5,7 @@ Run locally with:  uv run uvicorn app.main:app --app-dir backend --reload
 
 from fastapi import FastAPI
 
-from app.api.routes import health
+from app.api.routes import health, sessions, telemetry
 from app.config import Settings, get_settings
 from app.database.connection import build_engine, build_session_factory
 
@@ -20,6 +20,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.session_factory = build_session_factory(engine)
 
     app.include_router(health.router)
+    app.include_router(sessions.router)
+    app.include_router(telemetry.router)
     return app
 
 
