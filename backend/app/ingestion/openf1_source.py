@@ -24,8 +24,6 @@ class RawSession:
     drivers: pd.DataFrame
     laps: pd.DataFrame
     stints: pd.DataFrame
-    pits: pd.DataFrame
-    weather: pd.DataFrame
     car_data: pd.DataFrame
     location: pd.DataFrame
     circuit: Circuit
@@ -62,8 +60,6 @@ def fetch_session(
         drivers=drivers.reset_index(drop=True),
         laps=laps_to_canonical(_flatten(lap_parts)),
         stints=stints_to_canonical(client.get("stints", session_key=session_key), numbers),
-        pits=pd.DataFrame(client.get("pit", session_key=session_key)),
-        weather=pd.DataFrame(client.get("weather", session_key=session_key)),
         car_data=car_data_to_canonical(_flatten(car_parts)),
         location=location_to_canonical(_flatten(loc_parts)),
         circuit=circuit,

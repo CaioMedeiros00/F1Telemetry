@@ -32,7 +32,6 @@ class IngestionSummary:
     reference_distance_m: float
     telemetry_dir: str
     cleaning_log: dict[str, int] = field(default_factory=dict)
-    raw_issues: list[ValidationIssue] = field(default_factory=list)
     lap_issues: list[ValidationIssue] = field(default_factory=list)
     invalid_reasons: dict[str, int] = field(default_factory=dict)
 
@@ -114,7 +113,6 @@ def ingest_session(
         reference_distance_m=processed.reference_distance_m,
         telemetry_dir=telemetry_dir,
         cleaning_log={k: v for k, v in processed.cleaning_log.items() if v},
-        raw_issues=processed.raw_validation.issues,
         lap_issues=processed.lap_validation.issues,
         invalid_reasons=lap_table["invalid_reason"].value_counts().to_dict(),
     )

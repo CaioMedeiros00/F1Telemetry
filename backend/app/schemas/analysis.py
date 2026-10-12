@@ -86,18 +86,6 @@ class SectionDelta(BaseModel):
     )
 
 
-class LapComparison(BaseModel):
-    lap_a: LapRefOut
-    lap_b: LapRefOut
-    lap_time_delta_s: float | None = Field(description="A minus B")
-    timing_uncertainty_s: float
-    sections: list[SectionDelta]
-    sectors: list["SectorDelta"] = []
-    trace: "DeltaTrace | None" = None
-    corners_a: list["CornerMetricsOut"] = []
-    corners_b: list["CornerMetricsOut"] = []
-
-
 class CornerMetricsOut(BaseModel):
     """Corner metrics of one section of one lap; definitions in analysis/corner_analysis.py."""
 
@@ -164,6 +152,18 @@ class DeltaTrace(BaseModel):
     speed_b_kmh: list[float]
 
 
+class LapComparison(BaseModel):
+    lap_a: LapRefOut
+    lap_b: LapRefOut
+    lap_time_delta_s: float | None = Field(description="A minus B")
+    timing_uncertainty_s: float
+    sections: list[SectionDelta]
+    sectors: list[SectorDelta] = []
+    trace: DeltaTrace | None = None
+    corners_a: list[CornerMetricsOut] = []
+    corners_b: list[CornerMetricsOut] = []
+
+
 class TheoreticalItem(BaseModel):
     name: str
     best_s: float
@@ -204,6 +204,3 @@ class SessionTheoretical(BaseModel):
     ideal_sectors: list[IdealItem]
     ideal_sections: list[IdealItem]
     drivers: list[TheoreticalBest]
-
-
-LapComparison.model_rebuild()

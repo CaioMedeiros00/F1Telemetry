@@ -3,8 +3,6 @@
 All computation for the dashboard happens here; the dashboard only renders the results.
 """
 
-import math
-
 import numpy as np
 import pandas as pd
 from sqlalchemy.orm import Session
@@ -14,6 +12,7 @@ from app.analysis.lap_analysis import lap_metrics
 from app.analysis.theoretical_lap import driver_theoretical_best, session_ideal_lap
 from app.database import models
 from app.database import repositories as repo
+from app.numbers import optional_float
 from app.schemas.analysis import (
     CornerMetricsOut,
     CornerOut,
@@ -118,7 +117,7 @@ def lap_telemetry(
         lap_number=lap.lap_number,
         lap_time_s=lap.lap_time_s,
         is_valid=lap.is_valid,
-        distance_ref_m=_as_list(pd.Series(aligned)),
+        distance_ref_m=_as_list(aligned),
         **columns,
     )
 
@@ -183,7 +182,10 @@ def compare_laps(
     sections = []
     for index in a.index.union(b.index):
         name = a["section_name"].get(index, b["section_name"].get(index, str(index)))
-        time_a, time_b = _num(a["section_time_s"].get(index)), _num(b["section_time_s"].get(index))
+        time_a, time_b = (
+            optional_float(a["section_time_s"].get(index)),
+            optional_float(b["section_time_s"].get(index)),
+        )
         delta = time_a - time_b if time_a is not None and time_b is not None else None
         sections.append(
             SectionDelta(
@@ -221,15 +223,9 @@ def _lap(db: Session, session: models.F1Session, driver_number: int, lap_number:
     return found
 
 
-def _num(value) -> float | None:
-    if value is None or (isinstance(value, float) and math.isnan(value)):
-        return None
-    return float(value)
-
-
-def _as_list(series: pd.Series) -> list[float | None]:
-    values = series.to_numpy(dtype=float)
-    return [None if np.isnan(v) else round(float(v), 4) for v in values]
+def _as_list(values) -> list[float | None]:
+    """Values rounded to 4 decimals for JSON, with missing values as None."""
+    return [None if np.isnan(v) else round(float(v), 4) for v in np.asarray(values, float)]
 
 
 def lap_analysis(
@@ -307,10 +303,10 @@ def _trace(db, store, session, lap_a, lap_b, times) -> DeltaTrace:
         _reference_length(session, samples[0]),
     )
     return DeltaTrace(
-        distance_ref_m=_rounded(trace["distance_ref_m"]),
-        delta_s=_rounded(trace["delta_s"]),
-        speed_a_kmh=_rounded(trace["speed_a_kmh"]),
-        speed_b_kmh=_rounded(trace["speed_b_kmh"]),
+        distance_ref_m=_as_list(trace["distance_ref_m"]),
+        delta_s=_as_list(trace["delta_s"]),
+        speed_a_kmh=_as_list(trace["speed_a_kmh"]),
+        speed_b_kmh=_as_list(trace["speed_b_kmh"]),
     )
 
 
@@ -331,7 +327,7 @@ def _corners(
             elif name in ("brake_used", "has_speed_minimum"):
                 values[name] = None if value is None or pd.isna(value) else bool(value)
             else:
-                values[name] = _num(value)
+                values[name] = optional_float(value)
         values["section_index"] = int(record["section_index"])
         rows.append(CornerMetricsOut(**values))
     return rows
@@ -346,7 +342,3 @@ def _reference_length(session: models.F1Session, samples: pd.DataFrame) -> float
     if session.reference_distance_m:
         return float(session.reference_distance_m)
     return float(samples["distance_m"].max())
-
-
-def _rounded(values) -> list[float]:
-    return [round(float(v), 4) for v in values]

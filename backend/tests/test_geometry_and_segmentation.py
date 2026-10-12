@@ -177,6 +177,7 @@ def test_lap_classification_reasons() -> None:
             "start_source": ["line_crossing"] * 3 + ["date_start"] + ["line_crossing"] * 2,
             "max_gap_s": [0.9, 0.9, 0.9, 0.9, 2.5, 0.9],
             "distance_m": [5830.0, 5830.0, 5830.0, 5830.0, 5830.0, 5660.0],
+            "sync_error_kmh": [20.0] * 6,
         }
     )
 

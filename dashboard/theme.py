@@ -8,7 +8,6 @@ chrome so the data carries the colour.
 import plotly.graph_objects as go
 import plotly.io as pio
 
-PAGE = "#0d0d0d"
 SURFACE = "#1a1a19"
 INK = "#ffffff"
 INK_2 = "#c3c2b7"

@@ -69,8 +69,6 @@ class FakeOpenF1Client:
                     "tyre_age_at_start": 3,
                 }
             ],
-            "pit": [],
-            "weather": [],
             "race_control": self.race_control,
         }
         return data[endpoint]

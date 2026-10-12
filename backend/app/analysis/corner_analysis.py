@@ -40,10 +40,12 @@ measured at comparable phases of the corner for every driver. OpenF1 brake data 
 only, so braking is described by *where* and *how long*, never by pressure.
 """
 
+from collections.abc import Mapping
+
 import numpy as np
 import pandas as pd
 
-from app.telemetry.interpolation import resample
+from app.telemetry.interpolation import interp_linear, interp_previous
 from app.telemetry.track import nearest_index
 
 ENTRY_OFFSET_M = 50.0
@@ -78,32 +80,47 @@ FEATURE_COLUMNS = (
 )
 
 CornerPoints = dict[int, list[tuple[float, float]]]  # section index -> corner (x, y) positions
+Window = Mapping[str, np.ndarray]  # channel name -> values, ordered by time
+
+# Channels used by the metrics and how each is interpolated at a section's end points.
+WINDOW_CHANNELS = {
+    "distance_m": interp_linear,
+    "speed_kmh": interp_linear,
+    "throttle_pct": interp_linear,
+    "brake": interp_previous,
+    "gear": interp_previous,
+}
 
 
-def section_window(lap: pd.DataFrame, t_start: float, t_end: float) -> pd.DataFrame:
-    """One section of a lap: samples inside (t_start, t_end) plus interpolated end points."""
-    lap = lap.sort_values("time_s")
-    inside = lap[(lap["time_s"] > t_start) & (lap["time_s"] < t_end)]
-    ends = resample(lap, "time_s", np.array([t_start, t_end]))
-    columns = [c for c in ends.columns if c in inside.columns]
-    return pd.concat(
-        [ends.iloc[[0]], inside[columns], ends.iloc[[1]]], ignore_index=True
-    ).reset_index(drop=True)
+def section_window(lap: Window, t_start: float, t_end: float) -> dict[str, np.ndarray]:
+    """One section of a lap: samples inside (t_start, t_end) plus interpolated end points.
+
+    Works on plain arrays: a race has ~13,000 section windows, and building a DataFrame for
+    each one dominated the analysis time.
+    """
+    t = lap["time_s"]
+    inside = (t > t_start) & (t < t_end)
+    ends = np.array([t_start, t_end])
+    window = {"time_s": np.concatenate([ends[:1], t[inside], ends[1:]])}
+    for name, interpolate in WINDOW_CHANNELS.items():
+        edge = interpolate(ends, t, lap[name])
+        window[name] = np.concatenate([edge[:1], lap[name][inside], edge[1:]])
+    return window
 
 
 def corner_metrics(
-    window: pd.DataFrame, corner_span_m: tuple[float, float] | None = None
+    window: Window | pd.DataFrame, corner_span_m: tuple[float, float] | None = None
 ) -> dict[str, float]:
     """Metrics for one section window (``time_s``, ``distance_m``, ``speed_kmh``, ...).
 
     ``corner_span_m`` is the lap distance of the first and last corner in the section.
     """
-    t = window["time_s"].to_numpy(float)
-    d = window["distance_m"].to_numpy(float)
-    v = window["speed_kmh"].to_numpy(float)
-    throttle = window["throttle_pct"].to_numpy(float)
-    brake = window["brake"].to_numpy(float)
-    gear = window["gear"].to_numpy(float)
+    t = np.asarray(window["time_s"], dtype=float)
+    d = np.asarray(window["distance_m"], dtype=float)
+    v = np.asarray(window["speed_kmh"], dtype=float)
+    throttle = np.asarray(window["throttle_pct"], dtype=float)
+    brake = np.asarray(window["brake"], dtype=float)
+    gear = np.asarray(window["gear"], dtype=float)
     ok = ~(np.isnan(t) | np.isnan(d) | np.isnan(v))
     t, d, v, throttle, brake, gear = t[ok], d[ok], v[ok], throttle[ok], brake[ok], gear[ok]
     if len(t) < 4:
@@ -163,12 +180,14 @@ def lap_corner_metrics(
     lap: pd.DataFrame, lap_section_times: pd.DataFrame, corner_points: CornerPoints | None = None
 ) -> pd.DataFrame:
     """Metrics for every section of one lap (sections with unknown timing are skipped)."""
+    lap = lap.sort_values("time_s")
     spans = _corner_spans(lap, corner_points) if corner_points else {}
+    arrays = {name: lap[name].to_numpy(float) for name in ("time_s", *WINDOW_CHANNELS)}
     rows = []
     for s in lap_section_times.itertuples():
         if np.isnan(s.t_start_s) or np.isnan(s.t_end_s):
             continue
-        window = section_window(lap, s.t_start_s, s.t_end_s)
+        window = section_window(arrays, s.t_start_s, s.t_end_s)
         metrics = corner_metrics(window, spans.get(int(s.section_index)))
         rows.append({"section_index": s.section_index, "section_name": s.section_name, **metrics})
     return pd.DataFrame(rows)

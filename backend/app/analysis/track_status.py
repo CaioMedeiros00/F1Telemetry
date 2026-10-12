@@ -17,7 +17,6 @@ from dataclasses import dataclass
 import numpy as np
 import pandas as pd
 
-TRACK_WIDE = ("red", "sc", "vsc")
 # Severity order used to summarise a lap with one label (most severe first).
 SEVERITY = ("red", "sc", "vsc", "double_yellow", "yellow", "green")
 

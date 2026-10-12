@@ -17,8 +17,9 @@ The result is a data-driven potential, not a claim that the combined lap is achi
 exit of one sector's best lap and the entry of the next sector's best lap need not match.
 """
 
-import numpy as np
 import pandas as pd
+
+from app.numbers import optional_float
 
 SECTOR_COLUMNS = ("sector1_s", "sector2_s", "sector3_s")
 
@@ -44,7 +45,7 @@ def driver_theoretical_best(
                 "name": f"S{i}",
                 "best_s": float(best[column]),
                 "best_lap_number": int(best["lap_number"]),
-                "on_best_lap_s": _num(best_lap[column]),
+                "on_best_lap_s": optional_float(best_lap[column]),
             }
         )
 
@@ -61,7 +62,7 @@ def driver_theoretical_best(
                 "name": best["section_name"],
                 "best_s": float(best["section_time_s"]),
                 "best_lap_number": int(best["lap_number"]),
-                "on_best_lap_s": _num(best_lap_sections.get(index)),
+                "on_best_lap_s": optional_float(best_lap_sections.get(index)),
             }
         )
 
@@ -140,9 +141,3 @@ def _ideal_item(name: str, time_s: float, row: pd.Series) -> dict:
         "driver_number": int(row["driver_number"]),
         "lap_number": int(row["lap_number"]),
     }
-
-
-def _num(value) -> float | None:
-    if value is None or (isinstance(value, float) and np.isnan(value)) or pd.isna(value):
-        return None
-    return float(value)

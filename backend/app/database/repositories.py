@@ -40,6 +40,16 @@ def _clean(value: Any) -> Any:
     return value
 
 
+def _coerce(values: dict[str, Any], ints: tuple[str, ...], bools: tuple[str, ...]) -> None:
+    """Cast integer and boolean fields in place (pandas stores them as floats/objects)."""
+    for name in ints:
+        if values[name] is not None:
+            values[name] = int(values[name])
+    for name in bools:
+        if values[name] is not None:
+            values[name] = bool(values[name])
+
+
 def upsert_circuit(db: Session, circuit: track.Circuit) -> models.Circuit:
     row = _upsert(
         db,
@@ -161,13 +171,10 @@ def upsert_laps(
             continue
         values = {name: _clean(lap.get(name)) for name in LAP_FIELDS}
         values["lap_time_s"] = _clean(lap.get("lap_duration_s"))
-        values["is_pit_out_lap"] = bool(values["is_pit_out_lap"])
-        values["is_pit_in_lap"] = bool(values["is_pit_in_lap"])
-        values["is_valid"] = bool(values["is_valid"])
-        values["is_representative"] = bool(values["is_representative"])
-        for name in ("stint", "tyre_age_laps", "n_samples"):
-            if values[name] is not None:
-                values[name] = int(values[name])
+        flags = ("is_pit_out_lap", "is_pit_in_lap", "is_valid", "is_representative")
+        for name in flags:  # these columns are NOT NULL
+            values[name] = bool(values[name])
+        _coerce(values, ints=("stint", "tyre_age_laps", "n_samples"), bools=())
         values["telemetry_path"] = telemetry_path
         _upsert(
             db,
@@ -236,12 +243,7 @@ def replace_section_features(
         if lap_id is None or section_id is None or _clean(f.get("section_time_s")) is None:
             continue
         values = {name: _clean(f.get(name)) for name in FEATURE_FIELDS}
-        for name in ("min_gear", "n_samples"):
-            if values[name] is not None:
-                values[name] = int(values[name])
-        for name in ("brake_used", "has_speed_minimum"):
-            if values[name] is not None:
-                values[name] = bool(values[name])
+        _coerce(values, ints=("min_gear", "n_samples"), bools=("brake_used", "has_speed_minimum"))
         rows.append({"lap_id": lap_id, "section_id": section_id, **values})
     if rows:
         db.execute(insert(models.SectionFeature), rows)
@@ -344,10 +346,12 @@ def get_session(db: Session, session_key: int) -> models.F1Session | None:
     return db.scalars(select(models.F1Session).filter_by(session_key=session_key)).one_or_none()
 
 
-def list_laps(
-    db: Session, session_id: int
-) -> list[tuple[models.Lap, models.SessionDriver, models.Driver]]:
-    stmt = (
+LapRow = tuple[models.Lap, models.SessionDriver, models.Driver]
+
+
+def _laps_query(session_id: int):
+    """Laps of a session with the driver's participation (car number, team) and identity."""
+    return (
         select(models.Lap, models.SessionDriver, models.Driver)
         .join(models.Driver, models.Lap.driver_id == models.Driver.id)
         .join(
@@ -356,27 +360,20 @@ def list_laps(
             & (models.SessionDriver.session_id == models.Lap.session_id),
         )
         .where(models.Lap.session_id == session_id)
-        .order_by(models.SessionDriver.driver_number, models.Lap.lap_number)
+    )
+
+
+def list_laps(db: Session, session_id: int) -> list[LapRow]:
+    stmt = _laps_query(session_id).order_by(
+        models.SessionDriver.driver_number, models.Lap.lap_number
     )
     return [tuple(row) for row in db.execute(stmt).all()]
 
 
-def get_lap(
-    db: Session, session_id: int, driver_number: int, lap_number: int
-) -> tuple[models.Lap, models.SessionDriver, models.Driver] | None:
-    stmt = (
-        select(models.Lap, models.SessionDriver, models.Driver)
-        .join(models.Driver, models.Lap.driver_id == models.Driver.id)
-        .join(
-            models.SessionDriver,
-            (models.SessionDriver.driver_id == models.Lap.driver_id)
-            & (models.SessionDriver.session_id == models.Lap.session_id),
-        )
-        .where(
-            models.Lap.session_id == session_id,
-            models.SessionDriver.driver_number == driver_number,
-            models.Lap.lap_number == lap_number,
-        )
+def get_lap(db: Session, session_id: int, driver_number: int, lap_number: int) -> LapRow | None:
+    stmt = _laps_query(session_id).where(
+        models.SessionDriver.driver_number == driver_number,
+        models.Lap.lap_number == lap_number,
     )
     row = db.execute(stmt).one_or_none()
     return tuple(row) if row is not None else None

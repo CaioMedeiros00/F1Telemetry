@@ -17,7 +17,12 @@ from app.schemas.telemetry import ValidationReport
 from app.telemetry.cleaner import clean_telemetry
 from app.telemetry.interpolation import to_seconds
 from app.telemetry.schema import LAP_REQUIRED
-from app.telemetry.segmentation import assign_sections, section_times, segment_laps
+from app.telemetry.segmentation import (
+    MAX_CLOCK_OFFSET_S,
+    assign_sections,
+    section_times,
+    segment_laps,
+)
 from app.telemetry.synchroniser import synchronise_position
 from app.telemetry.track import (
     Circuit,
@@ -116,11 +121,7 @@ def process_session(
 
     times = _all_section_times(samples, lap_table, sections, reference_distance)
     if not samples.empty:
-        samples["section_index"] = np.nan
-        if not times.empty:
-            for (driver, lap_no), lap_times in times.groupby(["driver_number", "lap_number"]):
-                mask = (samples["driver_number"] == driver) & (samples["lap_number"] == lap_no)
-                samples.loc[mask, "section_index"] = assign_sections(samples[mask], lap_times)
+        samples["section_index"] = _section_indices(samples, times)
 
     lap_report = (
         validate_telemetry(samples, LAP_REQUIRED)
@@ -174,7 +175,7 @@ def _usable_for_timing(laps: pd.DataFrame) -> pd.DataFrame:
 
 
 def _median_crossing_offset(samples: pd.DataFrame, laps: pd.DataFrame, gate: Gate) -> float | None:
-    """Median (crossing − date_start) over laps with a crossing within 10 s, or None."""
+    """Median (crossing − date_start) over laps with a plausible crossing, or None."""
     usable = _usable_for_timing(laps)
     offsets = []
     for driver, s in samples.groupby("driver_number", sort=False):
@@ -189,7 +190,7 @@ def _median_crossing_offset(samples: pd.DataFrame, laps: pd.DataFrame, gate: Gat
             continue
         for a in starts:
             nearest = crossings[int(np.argmin(np.abs(crossings - a)))] - a
-            if abs(nearest) < 10:
+            if abs(nearest) <= MAX_CLOCK_OFFSET_S:
                 offsets.append(nearest)
     return float(np.median(offsets)) if len(offsets) >= MIN_CALIBRATION_LAPS else None
 
@@ -245,10 +246,7 @@ def classify_laps(laps: pd.DataFrame, reference_distance_m: float) -> pd.Series:
         ("no_telemetry", laps["n_samples"].fillna(0) < 10),
         ("imprecise_start", laps["start_source"] != "line_crossing"),
         ("telemetry_gap", laps["max_gap_s"] > MAX_LAP_GAP_S),
-        (
-            "stream_mismatch",
-            laps.get("sync_error_kmh", pd.Series(np.nan, index=laps.index)) > MAX_SYNC_ERROR_KMH,
-        ),
+        ("stream_mismatch", laps["sync_error_kmh"] > MAX_SYNC_ERROR_KMH),
         ("distance_mismatch", deviation > MAX_DISTANCE_DEVIATION),
     ]
     reason = pd.Series(np.nan, index=laps.index, dtype=object)
@@ -296,6 +294,20 @@ def _fastest_valid_lap(laps: pd.DataFrame) -> tuple[int, int] | None:
 def _lap_samples(samples: pd.DataFrame, driver: int, lap_number: int) -> pd.DataFrame:
     mask = (samples["driver_number"] == driver) & (samples["lap_number"] == lap_number)
     return samples[mask]
+
+
+def _section_indices(samples: pd.DataFrame, times: pd.DataFrame) -> pd.Series:
+    """Section index of every sample (NaN for laps without section timing)."""
+    if times.empty:
+        return pd.Series(np.nan, index=samples.index)
+    times_by_lap = dict(tuple(times.groupby(["driver_number", "lap_number"], sort=False)))
+    parts = [
+        assign_sections(lap, times_by_lap[key])
+        for key, lap in samples.groupby(["driver_number", "lap_number"], sort=False)
+        if key in times_by_lap
+    ]
+    indices = pd.concat(parts) if parts else pd.Series(dtype=float)
+    return indices.reindex(samples.index)
 
 
 def _all_section_times(
