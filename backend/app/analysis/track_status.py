@@ -67,6 +67,22 @@ def parse_race_control(messages: pd.DataFrame, session_end: pd.Timestamp) -> lis
                 sc_ending = True
             continue
 
+        if m.category == "SessionStatus":
+            # A red flag is often only announced as the session being aborted/suspended; a
+            # restart or the end of the session also ends any neutralisation still open
+            # (2026 Italian GP: SC deployed on lap 3, race aborted, restarted without an
+            # "IN THIS LAP" message).
+            if any(word in text for word in ("ABORTED", "SUSPENDED", "STOPPED")):
+                close_track("sc", at)
+                close_track("vsc", at)
+                sc_ending = False
+                open_track.setdefault("red", at)
+            elif any(word in text for word in ("STARTED", "RESUMED", "FINISHED", "ENDED")):
+                for kind in ("red", "sc", "vsc"):
+                    close_track(kind, at)
+                sc_ending = False
+            continue
+
         if flag == "RED":
             open_track.setdefault("red", at)
         elif flag in ("YELLOW", "DOUBLE YELLOW") and scope == "SECTOR" and pd.notna(m.sector):

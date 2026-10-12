@@ -35,8 +35,9 @@ def speed_at(theta: np.ndarray) -> np.ndarray:
     return V_MEAN + V_AMP * np.cos(3 * theta)
 
 
-def make_circuit() -> Circuit:
-    theta = np.linspace(0, 2 * np.pi, 720, endpoint=False)
+def make_circuit(outline_start_rad: float = 0.0) -> Circuit:
+    """``outline_start_rad`` lets the outline begin away from the timing line (θ = 0)."""
+    theta = outline_start_rad + np.linspace(0, 2 * np.pi, 720, endpoint=False)
     r = RADIUS_M * POSITION_UNITS_PER_METRE
     corners = [
         Corner(i + 1, "", r * np.cos(a), r * np.sin(a), 90.0, RADIUS_M * a)
@@ -50,6 +51,7 @@ def make_session(
     drivers: tuple[int, ...] = (1,),
     speed_factor: dict[int, float] | None = None,
     date_start_error_s: float = 0.2,
+    outline_start_rad: float = 0.0,
 ) -> SyntheticSession:
     """Simulate ``n_laps`` full laps per driver, starting slightly before the line."""
     speed_factor = speed_factor or {}
@@ -107,7 +109,7 @@ def make_session(
         car=pd.concat(car_parts, ignore_index=True),
         location=pd.concat(loc_parts, ignore_index=True),
         laps=pd.concat(lap_parts, ignore_index=True),
-        circuit=make_circuit(),
+        circuit=make_circuit(outline_start_rad),
         true_starts=starts,
     )
 

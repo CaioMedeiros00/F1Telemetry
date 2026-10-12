@@ -28,8 +28,12 @@ OpenF1's race-control messages are converted into status periods:
 |---|---|---|
 | `sc` | "SAFETY CAR DEPLOYED" | first track-wide GREEN / CLEAR after "SAFETY CAR IN THIS LAP" |
 | `vsc` | "VSC DEPLOYED" | "VSC ENDING" |
-| `red` | RED flag | next track-wide GREEN / CLEAR |
+| `red` | RED flag, or session "ABORTED" / "SUSPENDED" | next track-wide GREEN / CLEAR, or session "STARTED" / "RESUMED" |
 | `yellow`, `double_yellow` | flag in **marshal sector** *n* | CLEAR in sector *n*, or track-wide CLEAR |
+
+A session being aborted also ends any Safety Car or VSC period, and a restart or the end of the
+session closes everything still open. Without this, the Italian GP race (Safety Car, then red flag
+via "SESSION ABORTED", then restart) had every lap after lap 3 marked as Safety Car.
 
 Track-wide periods affect every lap that overlaps them. Yellow flags are local, so a lap counts
 as affected only if **the car was inside that marshal sector while the flag was shown**. Marshal
@@ -137,3 +141,46 @@ different laps, and the car's state where they join (speed, tyre temperature) ne
 | `GET /sessions/{key}/compare?driver_a&lap_a&driver_b&lap_b` | Section deltas, official sector deltas, time-gap trace, corner metrics of both laps |
 | `GET /sessions/{key}/theoretical-best` | Per driver: best lap, best sectors / sections, potential and where it comes from; session ideal lap |
 | `GET /sessions/{key}/laps/{driver}/{lap}/telemetry` | Now also `distance_ref_m` (aligned distance) |
+
+## 5. The 2026 dataset
+
+Result of processing every 2026 qualifying session and race with available circuit data
+(`uv run python scripts/season_summary.py --markdown`). *ML-ready* records are corner records
+from representative laps run under green flags at that section; they form the dataset for
+Phase 5.
+
+| event | session | laps | valid | representative | corner_records | ml_ready_records |
+|---|---|---:|---:|---:|---:|---:|
+| Australian GP | Qualifying | 359 | 165 | 103 | 1,815 | 1,133 |
+| Australian GP | Race | 1,002 | 887 | 804 | 9,757 | 8,844 |
+| Chinese GP | Qualifying | 325 | 98 | 63 | 1,172 | 754 |
+| Chinese GP | Race | 924 | 622 | 601 | 7,420 | 7,192 |
+| Japanese GP | Qualifying | 324 | 126 | 90 | 1,890 | 1,350 |
+| Japanese GP | Race | 1,108 | 838 | 745 | 12,560 | 11,165 |
+| Miami GP | Qualifying | 324 | 124 | 100 | 868 | 700 |
+| Miami GP | Race | 1,042 | 963 | 840 | 6,741 | 5,880 |
+| Canadian GP | Qualifying | 456 | 274 | 130 | 2,192 | 1,040 |
+| Canadian GP | Race | 1,212 | 1,109 | 969 | 8,872 | 7,752 |
+| Monaco GP | Qualifying | 484 | 288 | 140 | 2,304 | 1,120 |
+| Monaco GP | Race | 1,452 | 75 | 75 | 563 | 563 |
+| Barcelona GP | Qualifying | 255 | 91 | 78 | 910 | 780 |
+| Barcelona GP | Race | 1,241 | 1,115 | 1,030 | 11,150 | 10,300 |
+| Austrian GP | Qualifying | 290 | 84 | 82 | 840 | 820 |
+| Austrian GP | Race | 1,342 | 1,216 | 1,163 | 12,160 | 11,630 |
+| British GP | Qualifying | 309 | 101 | 94 | 1,313 | 1,222 |
+| British GP | Race | 1,114 | 986 | 849 | 12,816 | 11,035 |
+| Belgian GP | Qualifying | 269 | 102 | 87 | 1,528 | 1,303 |
+| Belgian GP | Race | 875 | 798 | 707 | 11,965 | 10,600 |
+| Hungarian GP | Qualifying | 299 | 114 | 92 | 1,366 | 1,102 |
+| Hungarian GP | Race | 1,432 | 104 | 104 | 1,226 | 1,226 |
+| Dutch GP | Qualifying | 377 | 176 | 101 | 2,288 | 1,313 |
+| Dutch GP | Race | 1,369 | 1,180 | 1,069 | 15,331 | 13,890 |
+| Italian GP | Qualifying | 307 | 100 | 82 | 700 | 574 |
+| Italian GP | Race | 1,055 | 830 | 767 | 5,807 | 5,366 |
+| Azerbaijan GP | Qualifying | 373 | 255 | 106 | 3,825 | 1,590 |
+| Azerbaijan GP | Race | 983 | 876 | 762 | 13,138 | 11,428 |
+| Total | 28 sessions | 20,902 | 13,697 | 11,833 | 152,517 | 131,672 |
+
+The Monaco and Hungarian races contribute few laps: positions are missing for most of the Monaco
+race, and the Hungarian race's speed and position streams are out of sync (see
+docs/01-telemetry-pipeline.md, section 7).

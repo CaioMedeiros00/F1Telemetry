@@ -15,10 +15,19 @@ import pandas as pd
 
 from app.schemas.telemetry import ValidationReport
 from app.telemetry.cleaner import clean_telemetry
+from app.telemetry.interpolation import to_seconds
 from app.telemetry.schema import LAP_REQUIRED
 from app.telemetry.segmentation import assign_sections, section_times, segment_laps
 from app.telemetry.synchroniser import synchronise_position
-from app.telemetry.track import Circuit, TrackSection, define_sections, orient_to_traffic
+from app.telemetry.track import (
+    Circuit,
+    Gate,
+    TrackSection,
+    define_sections,
+    find_crossings,
+    gate_on_outline,
+    orient_to_traffic,
+)
 from app.telemetry.validator import validate_telemetry
 
 # A lap whose integrated distance differs from the session's typical lap distance by more
@@ -30,6 +39,15 @@ MAX_DISTANCE_DEVIATION = 0.015
 # Isolated ~1.1 s gaps occur even on clean push laps (OpenF1 streams at ~4 Hz), so a lap is
 # only rejected for longer gaps; shorter ones are kept and reported via ``max_gap_s``.
 MAX_LAP_GAP_S = 2.0
+# Speed and position streams disagreeing by more than this (median per lap) indicates that
+# their timestamps are scrambled relative to each other. Consistent data stays below ~45 km/h
+# (p99 across Silverstone, Japan and Monza 2026); the faulty Hungarian GP race was ~174 km/h.
+MAX_SYNC_ERROR_KMH = 80.0
+# The outline's first point is accepted as the timing line when crossings there agree with
+# OpenF1's lap start times to within this (Silverstone: -0.14 s; Red Bull Ring: +2.1 s).
+OUTLINE_AGREEMENT_S = 0.5
+# Laps needed to locate the timing line from the data (see calibrate_start_finish).
+MIN_CALIBRATION_LAPS = 5
 
 
 class TelemetryValidationError(ValueError):
@@ -71,9 +89,7 @@ def process_session(
     cleaned = clean_telemetry(car)
     location = location.dropna(subset=["date", "x", "y"]).drop_duplicates(["driver_number", "date"])
     synced = synchronise_position(cleaned.data, location)
-    start_finish = orient_to_traffic(
-        circuit.start_finish, synced["x"].to_numpy(float), synced["y"].to_numpy(float)
-    )
+    start_finish = choose_start_finish(synced, laps, circuit, sections)
 
     sample_parts, lap_parts = [], []
     laps_by_driver = dict(tuple(laps.groupby("driver_number", sort=False)))
@@ -124,6 +140,87 @@ def process_session(
     )
 
 
+def choose_start_finish(
+    samples: pd.DataFrame,
+    laps: pd.DataFrame,
+    circuit: Circuit,
+    sections: list[TrackSection] | None,
+) -> Gate:
+    """The timing line for this session.
+
+    The line belongs to the circuit, so once sections exist for it (defined from the first
+    processed session, normally qualifying) their first gate is reused. Otherwise the
+    outline's first point is used if line crossings there agree with OpenF1's lap start times,
+    and the line is calibrated from the data if they do not. Reusing the circuit's line
+    matters because a session's own clock can be unreliable: at the 2026 Hungarian GP race
+    the offset between timing and position data jumped by 3.3 s mid-race.
+    """
+    if sections:
+        return sections[0].start_gate
+    x, y = samples["x"].to_numpy(float), samples["y"].to_numpy(float)
+    outline_gate = orient_to_traffic(circuit.start_finish, x, y)
+    offset = _median_crossing_offset(samples, laps, outline_gate)
+    if offset is not None and abs(offset) <= OUTLINE_AGREEMENT_S:
+        return outline_gate
+    return orient_to_traffic(calibrate_start_finish(samples, laps, circuit), x, y)
+
+
+def _usable_for_timing(laps: pd.DataFrame) -> pd.DataFrame:
+    return laps[
+        laps["date_start"].notna()
+        & ~laps["is_pit_out_lap"].fillna(False).astype(bool)
+        & (laps["lap_number"] > 1)  # lap 1 of a race starts from the grid
+    ]
+
+
+def _median_crossing_offset(samples: pd.DataFrame, laps: pd.DataFrame, gate: Gate) -> float | None:
+    """Median (crossing − date_start) over laps with a crossing within 10 s, or None."""
+    usable = _usable_for_timing(laps)
+    offsets = []
+    for driver, s in samples.groupby("driver_number", sort=False):
+        s = s.dropna(subset=["x", "y"]).sort_values("date")
+        starts = to_seconds(usable.loc[usable["driver_number"] == driver, "date_start"])
+        if len(s) < 2 or not len(starts):
+            continue
+        crossings = find_crossings(
+            to_seconds(s["date"]), s["x"].to_numpy(float), s["y"].to_numpy(float), gate
+        )
+        if not crossings.size:
+            continue
+        for a in starts:
+            nearest = crossings[int(np.argmin(np.abs(crossings - a)))] - a
+            if abs(nearest) < 10:
+                offsets.append(nearest)
+    return float(np.median(offsets)) if len(offsets) >= MIN_CALIBRATION_LAPS else None
+
+
+def calibrate_start_finish(samples: pd.DataFrame, laps: pd.DataFrame, circuit: Circuit) -> Gate:
+    """Locate the timing line from where the cars are at OpenF1's lap start times.
+
+    The circuit outline does not always begin exactly at the timing line (at the Red Bull Ring
+    it starts ~170 m away, so every crossing was found ~2.1 s after ``date_start``). Each
+    ``date_start`` is only accurate to ~0.2 s, but the median position over many laps is a
+    robust estimate of the line; it is then snapped onto the outline. Falls back to the
+    outline's first point when there are too few laps.
+    """
+    usable = _usable_for_timing(laps)
+    points = []
+    for driver, s in samples.groupby("driver_number", sort=False):
+        driver_laps = usable[usable["driver_number"] == driver]
+        s = s.dropna(subset=["x", "y"]).sort_values("date")
+        if driver_laps.empty or len(s) < 2:
+            continue
+        t = to_seconds(s["date"])
+        starts = to_seconds(driver_laps["date_start"])
+        xs = np.interp(starts, t, s["x"].to_numpy(float), left=np.nan, right=np.nan)
+        ys = np.interp(starts, t, s["y"].to_numpy(float), left=np.nan, right=np.nan)
+        points.extend(p for p in zip(xs, ys, strict=True) if not np.isnan(p[0]))
+    if len(points) < MIN_CALIBRATION_LAPS:
+        return circuit.start_finish
+    px, py = np.median(np.array(points), axis=0)
+    return gate_on_outline(px, py, circuit.outline_x, circuit.outline_y)
+
+
 def flag_pit_in_laps(laps: pd.DataFrame) -> pd.Series:
     """A lap is an in-lap when the driver's next lap starts in the pit lane."""
     ordered = laps.sort_values(["driver_number", "lap_number"])
@@ -148,6 +245,10 @@ def classify_laps(laps: pd.DataFrame, reference_distance_m: float) -> pd.Series:
         ("no_telemetry", laps["n_samples"].fillna(0) < 10),
         ("imprecise_start", laps["start_source"] != "line_crossing"),
         ("telemetry_gap", laps["max_gap_s"] > MAX_LAP_GAP_S),
+        (
+            "stream_mismatch",
+            laps.get("sync_error_kmh", pd.Series(np.nan, index=laps.index)) > MAX_SYNC_ERROR_KMH,
+        ),
         ("distance_mismatch", deviation > MAX_DISTANCE_DEVIATION),
     ]
     reason = pd.Series(np.nan, index=laps.index, dtype=object)
@@ -160,7 +261,14 @@ def _merge_lap_windows(laps: pd.DataFrame, window: pd.DataFrame) -> pd.DataFrame
     table = laps.copy()
     table["is_pit_in_lap"] = flag_pit_in_laps(table)
     if window.empty:
-        for col in ("start_time", "start_source", "n_samples", "max_gap_s", "distance_m"):
+        for col in (
+            "start_time",
+            "start_source",
+            "n_samples",
+            "max_gap_s",
+            "distance_m",
+            "sync_error_kmh",
+        ):
             table[col] = np.nan
         return table
     return table.merge(window, on=["driver_number", "lap_number"], how="left")

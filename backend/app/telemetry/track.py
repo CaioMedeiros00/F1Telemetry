@@ -126,6 +126,17 @@ def orient_to_traffic(gate: Gate, x: np.ndarray, y: np.ndarray) -> Gate:
     return gate.reversed() if motion.size and motion.sum() < 0 else gate
 
 
+def gate_on_outline(px: float, py: float, outline_x: np.ndarray, outline_y: np.ndarray) -> Gate:
+    """Gate at the outline point nearest to (px, py), oriented along the outline."""
+    i = nearest_index(outline_x, outline_y, px, py)
+    n = len(outline_x)
+    prev_i, next_i = (i - 1) % n, (i + 1) % n
+    direction = Gate.from_points(
+        outline_x[prev_i], outline_y[prev_i], outline_x[next_i], outline_y[next_i]
+    )
+    return Gate(float(outline_x[i]), float(outline_y[i]), direction.dx, direction.dy)
+
+
 def nearest_index(x: np.ndarray, y: np.ndarray, px: float, py: float) -> int:
     """Index of the trajectory sample closest to point (px, py), ignoring NaN positions."""
     d2 = (x - px) ** 2 + (y - py) ** 2
@@ -184,12 +195,24 @@ def define_sections(
         else:
             k = int(between[np.argmax(speed[between])])
         k = min(max(k, 1), len(ref) - 2)
-        gate = Gate.from_points(x[k - 1], y[k - 1], x[k + 1], y[k + 1])
-        gate = Gate(float(x[k]), float(y[k]), gate.dx, gate.dy)
+        gate = _gate_at(x, y, k)
         sections.append(
             TrackSection(i, _group_name(groups[i]), _numbers(groups[i]), gate, float(dist[k]))
         )
     return sections
+
+
+def _gate_at(x: np.ndarray, y: np.ndarray, k: int) -> Gate:
+    """Gate at sample k, oriented by the nearest neighbours with distinct positions.
+
+    The position feed occasionally repeats a value, so the immediate neighbours can coincide.
+    """
+    for step in range(1, len(x)):
+        lo, hi = max(k - step, 0), min(k + step, len(x) - 1)
+        if x[lo] != x[hi] or y[lo] != y[hi]:
+            direction = Gate.from_points(x[lo], y[lo], x[hi], y[hi])
+            return Gate(float(x[k]), float(y[k]), direction.dx, direction.dy)
+    raise ValueError("Reference lap has no movement around the section boundary")
 
 
 def _numbers(group: list[tuple[float, Corner]]) -> tuple[int, ...]:

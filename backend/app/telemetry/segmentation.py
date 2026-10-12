@@ -14,10 +14,16 @@ import pandas as pd
 from scipy.integrate import cumulative_trapezoid
 
 from app.telemetry.interpolation import EPOCH, interp_linear, resample, to_seconds
+from app.telemetry.schema import POSITION_UNITS_PER_METRE
 from app.telemetry.track import Gate, TrackSection, find_crossings
 
-# Observed offsets between date_start and the line crossing are below 0.35 s.
+# Lap-to-lap scatter between date_start and the line crossing is below ~0.35 s once the
+# (possibly changing) clock offset is accounted for (see _lap_starts).
 LAP_START_TOLERANCE_S = 1.0
+# Laps in the centred rolling window used to estimate that offset.
+OFFSET_WINDOW_LAPS = 9
+# Largest plausible offset between the timing and position clocks (observed: up to ~3 s).
+MAX_CLOCK_OFFSET_S = 10.0
 # Lap end and next lap start may disagree by the line-crossing measurement error.
 LAP_OVERLAP_TOLERANCE_S = 0.5
 # Measured uncertainty of a timing-gate crossing (line crossing vs official lap times: mean
@@ -71,6 +77,7 @@ def segment_laps(samples: pd.DataFrame, laps: pd.DataFrame, start_finish: Gate) 
             "n_samples": 0,
             "max_gap_s": np.nan,
             "distance_m": np.nan,
+            "sync_error_kmh": np.nan,
         }
         if not np.isnan(end) and end > start:
             frame = _lap_window(work, start, end)
@@ -81,10 +88,33 @@ def segment_laps(samples: pd.DataFrame, laps: pd.DataFrame, start_finish: Gate) 
                 row["n_samples"] = len(frame) - 2  # excluding the interpolated boundaries
                 row["max_gap_s"] = float(np.diff(frame["time_s"]).max())
                 row["distance_m"] = float(frame["distance_m"].iloc[-1])
+                row["sync_error_kmh"] = stream_sync_error(frame)
         lap_rows.append(row)
 
     lap_samples = pd.concat(lap_frames, ignore_index=True) if lap_frames else pd.DataFrame()
     return LapSegmentation(lap_samples, pd.DataFrame(lap_rows))
+
+
+def stream_sync_error(lap: pd.DataFrame) -> float:
+    """Median |reported speed − speed implied by position changes| over a lap, in km/h.
+
+    Car data and position are separate OpenF1 streams. On consistent data this is ~15-25 km/h
+    (speed from 4 Hz positions is noisy); where the streams' timestamps are scrambled relative
+    to each other (2026 Hungarian GP, from about one hour into the race) it exceeds 150 km/h.
+    """
+    lap = lap.dropna(subset=["x", "y", "speed_kmh"]).sort_values("time_s")
+    t = lap["time_s"].to_numpy(float)
+    if len(t) < 10:
+        return np.nan
+    dt = np.diff(t)
+    ok = dt > 0.05
+    if not ok.any():
+        return np.nan
+    moved = np.hypot(np.diff(lap["x"].to_numpy(float)), np.diff(lap["y"].to_numpy(float)))
+    v_position = moved[ok] / POSITION_UNITS_PER_METRE / dt[ok] * 3.6
+    v = lap["speed_kmh"].to_numpy(float)
+    v_reported = ((v[1:] + v[:-1]) / 2)[ok]
+    return float(np.median(np.abs(v_position - v_reported)))
 
 
 def _lap_end(start: float, duration: float, next_start: float) -> float:
@@ -101,17 +131,46 @@ def _lap_end(start: float, duration: float, next_start: float) -> float:
 
 
 def _lap_starts(laps: pd.DataFrame, crossings: np.ndarray) -> tuple[np.ndarray, list[str]]:
+    """Match each lap to a line crossing near its ``date_start``.
+
+    The offset between OpenF1's timing clock and the position clock is not always constant:
+    at the 2026 Hungarian GP it was -0.5 s for the first laps and +2.8 s for the rest of the
+    race. The search is therefore centred on ``date_start`` plus a *local* offset: the rolling
+    median, over the surrounding laps, of each lap's offset to its nearest crossing. The
+    median ignores isolated outliers (pit stops, laps with missing positions) and follows a
+    step change once most neighbouring laps agree.
+    """
     approx = to_seconds(laps["date_start"])
     starts = approx.copy()
     sources = ["date_start" if not np.isnan(a) else "missing" for a in approx]
-    if crossings.size:
-        for i, a in enumerate(approx):
-            if np.isnan(a):
-                continue
-            j = int(np.argmin(np.abs(crossings - a)))
-            if abs(crossings[j] - a) <= LAP_START_TOLERANCE_S:
-                starts[i] = crossings[j]
-                sources[i] = "line_crossing"
+    if not crossings.size:
+        return starts, sources
+
+    nearest = np.full(len(approx), np.nan)
+    for i, a in enumerate(approx):
+        if not np.isnan(a):
+            offset = crossings[int(np.argmin(np.abs(crossings - a)))] - a
+            # During position outages the nearest crossing can be minutes away; such
+            # offsets say nothing about the clocks and must not enter the median.
+            if abs(offset) <= MAX_CLOCK_OFFSET_S:
+                nearest[i] = offset
+    local = (
+        pd.Series(nearest)
+        .rolling(OFFSET_WINDOW_LAPS, center=True, min_periods=1)
+        .median()
+        .fillna(0.0)
+        .to_numpy()
+    )
+    used: set[int] = set()
+    for i, a in enumerate(approx):
+        if np.isnan(a):
+            continue
+        expected = a + local[i]
+        j = int(np.argmin(np.abs(crossings - expected)))
+        if j not in used and abs(crossings[j] - expected) <= LAP_START_TOLERANCE_S:
+            starts[i] = crossings[j]
+            sources[i] = "line_crossing"
+            used.add(j)  # a crossing starts at most one lap
     return starts, sources
 
 

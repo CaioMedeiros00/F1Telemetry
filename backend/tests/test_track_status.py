@@ -77,6 +77,21 @@ def test_red_flag_and_unclosed_periods() -> None:
     assert periods == [StatusPeriod("red", at(10), at(70)), StatusPeriod("yellow", at(90), END, 4)]
 
 
+def test_aborted_session_ends_safety_car_and_starts_red_flag() -> None:
+    # Pattern of the 2026 Italian GP: SC, race aborted, restart without "SC IN THIS LAP".
+    periods = parse_race_control(
+        messages(
+            (100, "SafetyCar", None, None, None, "SAFETY CAR DEPLOYED"),
+            (150, "SessionStatus", None, None, None, "SESSION ABORTED"),
+            (250, "Flag", "CLEAR", "Track", None, "TRACK CLEAR"),
+            (2000, "SessionStatus", None, None, None, "SESSION STARTED"),
+        ),
+        END,
+    )
+
+    assert periods == [StatusPeriod("sc", at(100), at(150)), StatusPeriod("red", at(150), at(250))]
+
+
 def test_yellow_upgraded_to_double_yellow_splits_the_period() -> None:
     periods = parse_race_control(
         messages(

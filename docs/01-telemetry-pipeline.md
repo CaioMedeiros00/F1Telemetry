@@ -161,3 +161,23 @@ Silverstone sections: T1, T2, T3, T4, T5, T6, T7, T8, T9, T10-T14, T15, T16-T17,
 * **Position data:** gives no lateral position on the track, so racing lines cannot be compared.
 * **Sampling:** at ~4 Hz, minimum (apex) speeds and brake points are only approximate, with
   ±10–20 m uncertainty at high speed.
+
+## 7. Findings from processing the full 2026 season
+
+Running the pipeline on every 2026 qualifying session and race (30 sessions, 15 events)
+exposed defects in the source data that one circuit did not. Each one was diagnosed, fixed or
+detected, and covered by a test (`backend/tests/test_robustness.py`).
+
+| Finding | Evidence | Response |
+|---|---|---|
+| The circuit outline does not always start at the timing line | Red Bull Ring: every crossing ~2.1 s (~170 m) after `date_start` | **Line calibration.** If crossings at the outline start disagree with `date_start` by more than 0.5 s, the line is placed at the median car position at `date_start` over all laps, snapped onto the outline. The line is stored with the circuit's sections and reused by later sessions. |
+| The offset between the timing and position clocks can **jump** during a session | Hungarian GP race: −0.5 s for laps 2–7, +2.8 s from lap 16 | Laps are matched to crossings around `date_start` + a **local offset**: the rolling median over 9 surrounding laps of each lap's nearest-crossing offset. Races reuse the line established in qualifying instead of recalibrating on their own clock. |
+| Speed and position streams **scrambled** relative to each other | Hungarian GP race, from ~1 h in: best alignment between the two streams jumps between −8 and +8 s | New per-lap check: median \|reported speed − speed from position changes\|. Consistent data stays below ~45 km/h (p99); Hungary's was ~174 km/h. Laps above 80 km/h are invalid (`stream_mismatch`). |
+| Faulty speed data for individual drivers over runs of laps | Chinese GP race: laps at normal pace (~99 s) integrating to +14…+25% distance (e.g. car 10, laps 21–24) | Caught by the existing 1.5% distance rule (`distance_mismatch`, now labelled "pit lane / data fault"). |
+| Position data outages | Monaco GP race: 37 min without positions for car #1 | No line crossings, so laps are `imprecise_start` and excluded. |
+| Red flag announced only as "SESSION ABORTED" | Italian GP race: Safety Car on lap 3, race aborted, restarted with no "SAFETY CAR IN THIS LAP" message, so every later lap was marked SC | Session-status messages now end SC/VSC periods and open or close red-flag periods (see docs/02-analysis.md). |
+| No circuit data for new venues | MultiViewer has no layout for Madring (Spanish GP) or Sepang (Kuala Lumpur), in any year | These 4 sessions are excluded; the dataset covers 28 sessions (qualifying and race) at 14 circuits. |
+
+These findings support a central point of the project: public telemetry needs systematic
+validation before it can support performance conclusions. Silent use of the raw feed would have
+produced wrong lap distances, false Safety Car laps and misplaced corner boundaries.

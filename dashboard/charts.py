@@ -12,7 +12,8 @@ REASON_LABELS = {
     "pit_in_lap": "Pit-in lap",
     "no_lap_time": "No official lap time",
     "imprecise_start": "No start-line crossing",
-    "distance_mismatch": "Left the circuit (pit lane)",
+    "distance_mismatch": "Distance inconsistent (pit lane / data fault)",
+    "stream_mismatch": "Speed and position data out of sync",
     "telemetry_gap": "Telemetry gap > 2 s",
     "no_telemetry": "No telemetry",
 }
